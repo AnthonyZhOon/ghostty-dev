@@ -1725,6 +1725,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             self: *Self,
             sync: bool,
         ) !void {
+            if (self.inspector) |insp| {
+                insp.recordFrameTiming(.frame_start, std.time.Instant.now() catch unreachable);
+            }
+
             // Everything that touches draw state happens under the draw
             // mutex. The display link is synced after the mutex is
             // released. It doesn't need the lock, and this keeps the
@@ -1914,7 +1918,12 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
             // Get a frame context from the graphics API.
             var frame_ctx = try self.api.beginFrame(self, &frame.target);
-            defer frame_ctx.complete(sync);
+            defer {
+                if (self.inspector) |insp| {
+                    insp.recordFrameTiming(.cpu_end, std.time.Instant.now() catch unreachable);
+                }
+                frame_ctx.complete(sync);
+            }
 
             {
                 var pass = frame_ctx.renderPass(&.{.{
@@ -2061,6 +2070,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     inspector.recordFrameTime(.{ .start = prev_frame_completed_at, .end = end });
                 }
                 self.prev_frame_completed_at = end;
+                inspector.recordFrameTiming(.frame_end, end);
+                inspector.commitFrameTiming();
             }
             // If our health value hasn't changed, then we do nothing. We don't
             // do a cmpxchg here because strict atomicity isn't important.
